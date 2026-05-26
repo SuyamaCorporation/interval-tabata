@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>タバタ式インターバルタイマー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .ring-progress { transform: rotate(-90deg); transform-origin: center; }
+  .ring-progress circle { transition: stroke-dashoffset 0.3s linear; }
+  @keyframes pulse-big {
+    0%, 100% { transform: scale(1); }
+    50%      { transform: scale(1.04); }
+  }
+  .phase-work { background: radial-gradient(circle at 30% 30%, #ef4444 0%, #b91c1c 100%); animation: pulse-big 1s ease-in-out infinite; }
+  .phase-rest { background: radial-gradient(circle at 30% 30%, #10b981 0%, #047857 100%); }
+  .phase-idle { background: radial-gradient(circle at 30% 30%, #64748b 0%, #334155 100%); }
+  .phase-done { background: radial-gradient(circle at 30% 30%, #facc15 0%, #ca8a04 100%); }
+  @keyframes flash3 {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.4; transform: scale(1.1); }
+  }
+  .countdown-flash { animation: flash3 0.5s ease-in-out 3; }
+</style>
+</head>
+<body class="min-h-screen bg-gray-900 text-white py-6 px-4">
+<main class="max-w-md mx-auto">
+  <header class="mb-4 text-center">
+    <h1 class="text-3xl font-bold">⏲ タバタ式インターバル</h1>
+    <p class="text-sm text-gray-300 mt-1">20秒運動 + 10秒休憩 × 8 セット = 4分</p>
+  </header>
+
+  <section id="display" class="phase-idle rounded-3xl shadow-2xl p-6 mb-4 transition-all duration-500">
+    <div class="text-center mb-2">
+      <span id="phaseLabel" class="inline-block px-3 py-1 rounded-full text-xs font-bold bg-black/30">準備</span>
+    </div>
+    <div class="flex justify-center mb-4">
+      <div class="relative" style="width:220px;height:220px;">
+        <svg width="220" height="220" class="ring-progress">
+          <circle cx="110" cy="110" r="100" fill="none" stroke="rgba(255,255,255,0.15)" stroke-width="12"/>
+          <circle id="ringCircle" cx="110" cy="110" r="100" fill="none" stroke="white" stroke-width="12" stroke-dasharray="628.32" stroke-dashoffset="0" stroke-linecap="round"/>
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <span id="bigTime" class="text-6xl font-bold mono">00</span>
+          <span id="setText" class="text-sm mt-1 opacity-75">セット —/—</span>
+        </div>
+      </div>
+    </div>
+    <p id="totalRemain" class="text-center text-sm opacity-80">合計残り —:—</p>
+  </section>
+
+  <section class="flex gap-2 mb-4">
+    <button id="btnStart" class="flex-1 py-3 bg-green-500 hover:bg-green-600 rounded-xl font-bold text-lg" aria-label="開始">▶ 開始</button>
+    <button id="btnPause" class="flex-1 py-3 bg-yellow-500 hover:bg-yellow-600 rounded-xl font-bold text-lg disabled:opacity-40" disabled aria-label="一時停止">⏸ 一時停止</button>
+    <button id="btnReset" class="flex-1 py-3 bg-gray-700 hover:bg-gray-600 rounded-xl font-bold text-lg" aria-label="リセット">⏮ リセット</button>
+  </section>
+
+  <details class="bg-gray-800 rounded-xl p-4 mb-4">
+    <summary class="cursor-pointer font-bold text-sm">⚙ プリセット設定</summary>
+    <div class="grid grid-cols-2 gap-3 mt-3 text-sm">
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">運動秒数</label>
+        <input id="workSec" type="number" value="20" min="5" max="180" class="w-full bg-gray-700 rounded px-2 py-1 mono" aria-label="運動秒数">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">休憩秒数</label>
+        <input id="restSec" type="number" value="10" min="0" max="180" class="w-full bg-gray-700 rounded px-2 py-1 mono" aria-label="休憩秒数">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">セット数</label>
+        <input id="sets" type="number" value="8" min="1" max="30" class="w-full bg-gray-700 rounded px-2 py-1 mono" aria-label="セット数">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1">準備秒数</label>
+        <input id="prep" type="number" value="5" min="0" max="60" class="w-full bg-gray-700 rounded px-2 py-1 mono" aria-label="準備秒数">
+      </div>
+    </div>
+    <div class="mt-3 flex gap-2">
+      <button id="bmSave" class="flex-1 py-1 bg-blue-500 hover:bg-blue-600 rounded text-xs" aria-label="プリセット保存">💾 保存</button>
+      <button id="bmTabata" class="flex-1 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs" aria-label="タバタプリセット">タバタ</button>
+      <button id="bmHIIT" class="flex-1 py-1 bg-gray-700 hover:bg-gray-600 rounded text-xs" aria-label="HIITプリセット">HIIT 40/20</button>
+    </div>
+    <div class="mt-3">
+      <h3 class="text-xs text-gray-400 mb-1">保存済</h3>
+      <ul id="bmList" class="text-xs space-y-1"></ul>
+      <p id="bmEmpty" class="text-xs text-gray-500">空</p>
+    </div>
+  </details>
+
+  <section class="bg-gray-800 rounded-xl p-4">
+    <h2 class="font-bold mb-2">🔥 セッション履歴</h2>
+    <ol id="hist" class="text-xs space-y-1 mono"></ol>
+    <p id="histEmpty" class="text-xs text-gray-500">なし</p>
+  </section>
+
+  <footer class="text-center text-xs text-gray-500 mt-6">データは localStorage に保存</footer>
+</main>
+
+<script>
+const PRESET_KEY = 'interval-tabata:presets';
+const HIST_KEY = 'interval-tabata:history';
+const RING_CIRC = 628.32;
+
+let state = {
+  phase: 'idle', // idle / prep / work / rest / done
+  setIndex: 0,
+  totalSets: 8,
+  remain: 0,
+  totalRemain: 0,
+  running: false,
+};
+let timerId = null;
+
+function loadSettings() {
+  return {
+    workSec: parseInt(document.getElementById('workSec').value, 10) || 20,
+    restSec: parseInt(document.getElementById('restSec').value, 10) || 10,
+    sets: parseInt(document.getElementById('sets').value, 10) || 8,
+    prep: parseInt(document.getElementById('prep').value, 10) || 0,
+  };
+}
+function setPhaseClass(phase) {
+  const d = document.getElementById('display');
+  d.className = d.className.replace(/phase-\w+/, '') + ' phase-' + phase;
+}
+function setLabel(text) {
+  document.getElementById('phaseLabel').textContent = text;
+}
+function setBig(n) {
+  document.getElementById('bigTime').textContent = String(Math.max(0, n)).padStart(2, '0');
+}
+function setSetText(t) {
+  document.getElementById('setText').textContent = t;
+}
+function setTotalRemain(s) {
+  const m = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  document.getElementById('totalRemain').textContent = `合計残り ${m}:${ss}`;
+}
+function updateRing(remain, total) {
+  const ratio = total > 0 ? remain / total : 0;
+  document.getElementById('ringCircle').style.strokeDashoffset = RING_CIRC * (1 - ratio);
+}
+function beep(freq, ms = 200) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.3, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + ms / 1000);
+    o.start(); o.stop(ctx.currentTime + ms / 1000);
+  } catch(e) {}
+}
+
+function start() {
+  const s = loadSettings();
+  if (state.phase === 'idle' || state.phase === 'done') {
+    state.totalSets = s.sets;
+    state.setIndex = 0;
+    state.phase = s.prep > 0 ? 'prep' : 'work';
+    state.remain = s.prep > 0 ? s.prep : s.workSec;
+    state.totalRemain = s.prep + (s.workSec + s.restSec) * s.sets;
+  }
+  state.running = true;
+  document.getElementById('btnStart').disabled = true;
+  document.getElementById('btnPause').disabled = false;
+  applyPhase();
+  if (timerId) clearInterval(timerId);
+  timerId = setInterval(tick, 1000);
+}
+function pause() {
+  state.running = false;
+  clearInterval(timerId);
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnPause').disabled = true;
+}
+function reset() {
+  state = { phase: 'idle', setIndex: 0, totalSets: loadSettings().sets, remain: 0, totalRemain: 0, running: false };
+  clearInterval(timerId);
+  setPhaseClass('idle');
+  setLabel('準備');
+  setBig(0);
+  setSetText(`セット 0/${state.totalSets}`);
+  setTotalRemain(0);
+  updateRing(0, 1);
+  document.getElementById('btnStart').disabled = false;
+  document.getElementById('btnPause').disabled = true;
+}
+function applyPhase() {
+  const s = loadSettings();
+  if (state.phase === 'prep') {
+    setPhaseClass('rest'); setLabel('🟢 準備');
+  } else if (state.phase === 'work') {
+    setPhaseClass('work'); setLabel('🔴 運動！');
+  } else if (state.phase === 'rest') {
+    setPhaseClass('rest'); setLabel('🟢 休憩');
+  } else if (state.phase === 'done') {
+    setPhaseClass('done'); setLabel('🏁 完了！');
+  }
+  setBig(state.remain);
+  setSetText(`セット ${state.setIndex}/${state.totalSets}`);
+  setTotalRemain(state.totalRemain);
+  const total = state.phase === 'prep' ? s.prep
+              : state.phase === 'work' ? s.workSec
+              : state.phase === 'rest' ? s.restSec : 1;
+  updateRing(state.remain, total);
+}
+function tick() {
+  state.remain--;
+  state.totalRemain = Math.max(0, state.totalRemain - 1);
+  if (state.remain <= 3 && state.remain > 0) beep(880, 120);
+  if (state.remain <= 0) {
+    beep(state.phase === 'work' ? 440 : 660, 400);
+    advance();
+  }
+  applyPhase();
+}
+function advance() {
+  const s = loadSettings();
+  if (state.phase === 'prep') {
+    state.phase = 'work';
+    state.setIndex = 1;
+    state.remain = s.workSec;
+    return;
+  }
+  if (state.phase === 'work') {
+    if (state.setIndex >= state.totalSets) {
+      state.phase = 'done'; state.remain = 0;
+      pause();
+      beep(880, 600);
+      saveSession(); renderHistory();
+      return;
+    }
+    if (s.restSec > 0) { state.phase = 'rest'; state.remain = s.restSec; return; }
+    state.setIndex++;
+    state.phase = 'work';
+    state.remain = s.workSec;
+    return;
+  }
+  if (state.phase === 'rest') {
+    state.setIndex++;
+    state.phase = 'work';
+    state.remain = s.workSec;
+    return;
+  }
+}
+
+function saveSession() {
+  const s = loadSettings();
+  const arr = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
+  arr.unshift({
+    at: new Date().toISOString(),
+    work: s.workSec, rest: s.restSec, sets: s.sets,
+    total: s.prep + (s.workSec + s.restSec) * s.sets
+  });
+  arr.splice(20);
+  localStorage.setItem(HIST_KEY, JSON.stringify(arr));
+}
+function renderHistory() {
+  const arr = JSON.parse(localStorage.getItem(HIST_KEY) || '[]');
+  const list = document.getElementById('hist');
+  const empty = document.getElementById('histEmpty');
+  list.innerHTML = '';
+  if (arr.length === 0) { empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  arr.forEach(e => {
+    const li = document.createElement('li');
+    const d = new Date(e.at);
+    li.textContent = `${d.toLocaleString()}  ${e.work}/${e.rest}秒 × ${e.sets}set (合計 ${Math.floor(e.total/60)}:${String(e.total%60).padStart(2,'0')})`;
+    list.appendChild(li);
+  });
+}
+function renderBookmarks() {
+  const arr = JSON.parse(localStorage.getItem(PRESET_KEY) || '[]');
+  const list = document.getElementById('bmList');
+  const empty = document.getElementById('bmEmpty');
+  list.innerHTML = '';
+  if (arr.length === 0) { empty.style.display = ''; return; }
+  empty.style.display = 'none';
+  arr.forEach((bm, i) => {
+    const li = document.createElement('li');
+    li.className = 'flex items-center gap-2';
+    li.innerHTML = `<button class="flex-1 text-left hover:text-yellow-300" data-load="${i}" aria-label="プリセット${i+1}読込">⚙ ${bm.work}/${bm.rest}秒 × ${bm.sets}set (準備${bm.prep}秒)</button><button class="text-red-400 hover:text-red-600" data-del="${i}" aria-label="削除">✕</button>`;
+    list.appendChild(li);
+  });
+  list.querySelectorAll('[data-load]').forEach(b => b.addEventListener('click', () => {
+    const i = parseInt(b.dataset.load, 10);
+    const bm = arr[i];
+    document.getElementById('workSec').value = bm.work;
+    document.getElementById('restSec').value = bm.rest;
+    document.getElementById('sets').value = bm.sets;
+    document.getElementById('prep').value = bm.prep;
+    reset();
+  }));
+  list.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
+    const i = parseInt(b.dataset.del, 10);
+    const a = JSON.parse(localStorage.getItem(PRESET_KEY) || '[]');
+    a.splice(i, 1);
+    localStorage.setItem(PRESET_KEY, JSON.stringify(a));
+    renderBookmarks();
+  }));
+}
+
+document.getElementById('btnStart').addEventListener('click', start);
+document.getElementById('btnPause').addEventListener('click', pause);
+document.getElementById('btnReset').addEventListener('click', reset);
+document.getElementById('bmSave').addEventListener('click', () => {
+  const arr = JSON.parse(localStorage.getItem(PRESET_KEY) || '[]');
+  arr.unshift(loadSettings());
+  arr.splice(10);
+  localStorage.setItem(PRESET_KEY, JSON.stringify(arr));
+  renderBookmarks();
+});
+document.getElementById('bmTabata').addEventListener('click', () => {
+  document.getElementById('workSec').value = 20;
+  document.getElementById('restSec').value = 10;
+  document.getElementById('sets').value = 8;
+  document.getElementById('prep').value = 5;
+  reset();
+});
+document.getElementById('bmHIIT').addEventListener('click', () => {
+  document.getElementById('workSec').value = 40;
+  document.getElementById('restSec').value = 20;
+  document.getElementById('sets').value = 6;
+  document.getElementById('prep').value = 10;
+  reset();
+});
+reset();
+renderHistory();
+renderBookmarks();
+</script>
+</body>
+</html>
